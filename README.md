@@ -18,12 +18,51 @@ score = 温泉数（半径3km） / (乗降客数 + 500) × 1000 × 3000 / (3000 
 
 ## 構成
 
+- `scripts/fetch_stations.py` — 国土数値情報S12から全駅マスタ
+  `stations-master-all.csv`（9,081駅）を作る。
+- `scripts/fetch_onsen.py` — Overpass APIで温泉3条件ユニオン
+  `onsen-osm-union.csv` を作る（2026-12-11実測1,219件。OSM更新で件数は変動）。
+- `scripts/fetch_population_mesh.py` — e-Stat国勢調査メッシュ68区画から
+  `population-mesh.csv`（406,127件）を作る。
 - `notebooks/distance_calc.py` — 駅×温泉の距離計算（bbox絞り込み＋haversine）。
   全駅9,081×温泉1,219件から、半径3km以内に温泉があり乗降データのある1,849駅を抽出。
 - `notebooks/population_calc.py` — e-Stat国勢調査メッシュ（406,127件）から
   駅半径3kmの人口・人口密度を集計（0.1度グリッドセルで候補を絞る）。
-- `notebooks/score_compare.md` — スコア比較と最終ランキング算出のNotebookコード。
+- `notebooks/score_calc.py` — 穴場スコア計算と本ランキング／都市部別枠の出力。
+- `notebooks/score_compare.md` — スコア案比較の試行錯誤メモ。
 - `data/onsen-ranking-final.csv` — 確定ランキング（本ランキング上位30＋都市部別枠上位15）。
+- `docs/architecture-diagram.html` — 仕組み図（ブラウザで開けるHTML版）。
+
+## 再現手順
+
+1. データ取得（ローカル、Python標準ライブラリのみ）:
+   ```
+   python3 scripts/fetch_stations.py
+   python3 scripts/fetch_onsen.py
+   python3 scripts/fetch_population_mesh.py
+   ```
+   期待件数: 駅9,081 / 温泉約1,219（OSM更新で変動）/ 人口メッシュ406,127。
+2. FabricワークスペースにLakehouseを作成し、CSV3件を `Files/` にアップロードする。
+   （試用版が使えない場合はAzure最小F2容量。使わない間は一時停止して課金を止める）
+3. Notebookを順に実行する:
+   `distance_calc.py`（→ Delta `station_onsen_distance`、9,081行）→
+   `population_calc.py`（→ Delta `station_population`、1,849行）→
+   `score_calc.py`（→ 本ランキング583駅・都市部別枠1,218駅、
+   Delta `station_onsen_scored`）。
+   各コード末尾の期待値（塔ノ沢・大平台・花水坂／今池など）で照合できる。
+4. Power BIで `station_onsen_scored` からセマンティックモデルを作成し、
+   Azure Mapsビジュアル（緯度lat・経度lon・バブルサイズscore_final）で地図化する。
+   テナント設定で地図ビジュアルとAzure Maps外部処理の有効化が必要（反映に約15分）。
+
+## 環境構築のコード化（infra/）
+
+上記の手作業（容量作成・ワークスペース/Lakehouse作成・CSVアップロード・
+Notebook作成と実行・テナント設定・容量の一時停止/再開）は `infra/` の
+スクリプトで自動化できます。詳細は [infra/README.md](infra/README.md)。
+
+- `infra/deploy.py` — 環境構築の本編（冪等、`--dry-run` あり、最後に自動で容量停止）
+- `infra/fabric_ops.py` — 容量の suspend / resume / status
+- `infra/capacity.bicep` — F2容量の宣言
 
 ## データ出典
 
