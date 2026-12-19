@@ -16,6 +16,10 @@ score = 温泉数（半径3km） / (乗降客数 + 500) × 1000 × 3000 / (3000 
 
 上位は塔ノ沢・大平台・花水坂（本ランキング）、今池（都市部別枠）でした。
 
+駅数・順位は2026-12-12時点のデータによるものです。温泉データ（OSM）は日々更新されるため、
+再実行すると件数が変わることがあります（2026-12-19取得データでは温泉1,221件、
+対象1,857駅、本ランキング591駅、都市部別枠1,218駅）。
+
 ## 構成
 
 - `scripts/fetch_stations.py` — 国土数値情報S12から全駅マスタ
@@ -49,6 +53,7 @@ score = 温泉数（半径3km） / (乗降客数 + 500) × 1000 × 3000 / (3000 
    `population_calc.py`（→ Delta `station_population`、1,849行）→
    `score_calc.py`（→ 本ランキング583駅・都市部別枠1,218駅、
    Delta `station_onsen_scored`）。
+   行数・駅数は2026-12-12時点のもので、OSMの更新により変動する。
    各コード末尾の期待値（塔ノ沢・大平台・花水坂／今池など）で照合できる。
 4. Power BIで `station_onsen_scored` からセマンティックモデルを作成し、
    Azure Mapsビジュアル（緯度lat・経度lon・バブルサイズscore_final）で地図化する。
@@ -70,6 +75,14 @@ Notebook作成と実行・テナント設定・容量の一時停止/再開）�
   https://nlftp.mlit.go.jp/ksj/gml/datalist/KsjTmplt-S12-2024.html
 - 温泉：OpenStreetMap（© OpenStreetMap contributors、ODbL）。OSM掲載分が前提です。
 - 人口：総務省統計局「令和2年国勢調査」地域メッシュ統計（e-Stat、政府標準利用規約第2.0版準拠）を加工して作成。
+
+## ライセンス
+
+- コードとドキュメント：[MIT License](LICENSE)
+- データ：MIT License の対象外です。`data/onsen-ranking-final.csv` と、`scripts/` で
+  取得・生成するCSVには、上記「データ出典」の各ライセンス・利用規約が適用されます。
+  `data/onsen-ranking-final.csv` は OpenStreetMap 由来の温泉名・温泉数を含むため、
+  [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/) で提供します。
 
 ## 環境メモ
 
