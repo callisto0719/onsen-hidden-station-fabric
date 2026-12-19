@@ -2,7 +2,7 @@
 #
 # 前提:
 #   Lakehouse (onsen_lakehouse) の Files に以下をアップロード済みであること
-#     - population-mesh-2026-12-12.csv
+#     - population-mesh.csv
 #       (令和2年国勢調査 4次メッシュ 約500m、406,127件:
 #        mesh_code, lat, lon, population。lat/lon はメッシュ中心座標)
 #   Deltaテーブル station_onsen_distance が作成済みであること
@@ -41,7 +41,7 @@ stations = (
 
 mesh = (
     spark.read.option("header", True).option("inferSchema", True)
-    .csv("Files/population-mesh-2026-12-12.csv")
+    .csv("Files/population-mesh.csv")
     .select(
         "mesh_code",
         F.col("lat").alias("mesh_lat"),

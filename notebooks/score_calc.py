@@ -6,7 +6,7 @@
 #       passengers_2024, passengers_2019, onsen_3km, onsen_5km, onsen_10km,
 #       nearest_onsen_km, nearest_onsen_name）
 #   - population_calc.py 実行済みで Delta テーブル station_population があること
-#     （対象1,849駅。station, lines, pop_3km, pop_1km,
+#     （対象1,849駅。station, lines, operators, pop_3km, pop_1km,
 #       pop_density_3km, pop_density_1km）
 #
 # スコア定義（2026-12-12確定）:
@@ -31,9 +31,14 @@ from pyspark.sql import functions as F
 distance = spark.table("station_onsen_distance").filter(
     (F.col("onsen_3km") > 0) & (F.col("passengers_2024") >= 1)
 )
-population = spark.table("station_population")
+# onsen_3km・lat・lon などは distance 側にもあるため、重複列を除いて結合する
+population = spark.table("station_population").select(
+    "station", "lines", "operators",
+    "pop_3km", "pop_1km", "pop_density_3km", "pop_density_1km",
+)
 
-df = distance.join(population, on=["station", "lines"], how="inner")
+# station + lines だけでは一意にならない（例: 大町 / 本線）ため operators も使う
+df = distance.join(population, on=["station", "lines", "operators"], how="inner")
 print(f"target stations: {df.count()}")
 # 期待値: 1849
 
