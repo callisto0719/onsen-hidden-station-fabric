@@ -51,7 +51,7 @@ mesh = (
 )
 
 print(f"stations: {stations.count()}, mesh: {mesh.count()}")
-# 期待値: stations: 1849, mesh: 406127
+# 期待値: mesh: 406127、stations: 1857（2026-12-19取得データ。2026-12-12時点は1849。OSM更新で変動）
 
 # --- 2. グリッドセルで候補を絞って距離計算 -----------------------------------
 #
@@ -151,7 +151,7 @@ result = (
 
 result.write.format("delta").mode("overwrite").saveAsTable("station_population")
 print(f"saved station_population: {result.count()} rows")
-# 期待値: 1849 rows
+# 期待値: 1857 rows（2026-12-19取得データ。2026-12-12時点は1849 rows。OSM更新で変動）
 
 # --- 5. 検証用表示 -----------------------------------------------------------
 
