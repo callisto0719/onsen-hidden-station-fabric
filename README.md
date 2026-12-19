@@ -3,6 +3,9 @@
 全国9,081駅と温泉1,219件の距離計算、人口密度集計、穴場スコア算出を
 Microsoft Fabric（Lakehouse / Notebook / Power BI）で実行したコードと成果物です。
 
+- 解説記事（Zenn）：[作った経緯、スコアの考え方、結果](https://zenn.dev/callisto/articles/fabric-onsen-hidden-station)
+- 地図：[穴場温泉駅マップ](https://muse.ai/s/xue-chang-wen-quan-yi-matupu-xcxj75txixun096/1g83hj8I0kO7iaOczQ9Ke0y3aKbMDaCSSIkgMHO-3gw)（1,849駅を都道府県・路線で絞り込み可能）
+
 ## 穴場スコア
 
 本ランキング（乗降客数50人/日以上・人口密度4,000人/km²未満、583駅）:
