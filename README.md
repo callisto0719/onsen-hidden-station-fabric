@@ -20,6 +20,28 @@ score = 温泉数（半径3km） / (乗降客数 + 500) × 1000 × 3000 / (3000 
 再実行すると件数が変わることがあります（2026-12-19取得データでは温泉1,221件、
 対象1,857駅、本ランキング591駅、都市部別枠1,218駅）。
 
+## 仕組み
+
+```mermaid
+flowchart TD
+    S12["国土数値情報 S12<br/>駅・乗降客数"] --> CSV
+    OSM["OpenStreetMap<br/>温泉"] --> CSV
+    ES["e-Stat 国勢調査<br/>人口メッシュ"] --> CSV
+    CSV["scripts/fetch_*.py<br/>CSV 3件"] -->|infra/deploy.py| LH
+
+    subgraph Fabric["Microsoft Fabric（F2容量）"]
+        LH["Lakehouse Files/"] --> D["distance_calc<br/>駅と温泉の距離"]
+        D --> P["population_calc<br/>駅周辺の人口密度"]
+        LH --> P
+        D --> S["score_calc<br/>穴場スコア"]
+        P --> S
+        S --> M["セマンティックモデル"]
+        M --> R["Power BI レポート<br/>Azure Maps"]
+    end
+```
+
+詳しい図は [docs/architecture-diagram.html](docs/architecture-diagram.html)（ダウンロードしてブラウザで開く）にあります。
+
 ## 構成
 
 - `scripts/fetch_stations.py` — 国土数値情報S12から全駅マスタ
