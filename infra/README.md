@@ -27,25 +27,33 @@
 
 ## 使い方
 
+コマンドはすべてリポジトリ直下で実行します（取得スクリプトは
+カレントディレクトリに CSV を出力し、`deploy.py` はリポジトリ直下の CSV を読むため）。
+
 ```bash
-pip install azure-identity azure-storage-file-datalake requests
+# 仮想環境を作って依存パッケージを入れる
+# （Ubuntu / Debian で venv が使えない場合: sudo apt install python3-venv）
+python3 -m venv .venv
+source .venv/bin/activate   # 新しいターミナルを開くたびに実行
+pip install -r requirements.txt
+
 az login   # Entra ID ユーザーで
 
 # 容量がまだなければ作成（既存流用なら不要）
 az deployment group create \
   --resource-group rg-fabric-onsen \
-  --template-file capacity.bicep \
+  --template-file infra/capacity.bicep \
   --parameters adminUpn=<Entra IDユーザーのUPN>
 
-cp config.example.json config.json   # subscription_id 等を自分の値に編集
+cp infra/config.example.json infra/config.json   # subscription_id 等を自分の値に編集
 
 # 入力 CSV を生成（リポジトリ直下に stations-master-all.csv 等ができる）
-python3 ../scripts/fetch_stations.py
-python3 ../scripts/fetch_onsen.py
-python3 ../scripts/fetch_population_mesh.py
+python3 scripts/fetch_stations.py
+python3 scripts/fetch_onsen.py
+python3 scripts/fetch_population_mesh.py
 
-python3 deploy.py --config config.json --dry-run   # まず手順確認
-python3 deploy.py --config config.json             # 実行（最後に自動で suspend）
+python3 infra/deploy.py --config infra/config.json --dry-run   # まず手順確認
+python3 infra/deploy.py --config infra/config.json             # 実行（最後に自動で suspend）
 ```
 
 `deploy.py` は名前で既存アイテムを検索して再利用するので、再実行しても
@@ -55,10 +63,12 @@ python3 deploy.py --config config.json             # 実行（最後に自動で
 
 ## 日常操作（fabric_ops.py）
 
+こちらもリポジトリ直下で、仮想環境を有効にして実行します。
+
 ```bash
-python3 fabric_ops.py status  --config config.json
-python3 fabric_ops.py resume  --config config.json
-python3 fabric_ops.py suspend --config config.json   # 使い終わったら必ず
+python3 infra/fabric_ops.py status  --config infra/config.json
+python3 infra/fabric_ops.py resume  --config infra/config.json
+python3 infra/fabric_ops.py suspend --config infra/config.json   # 使い終わったら必ず
 ```
 
 F2 容量は稼働中のみ課金されます。レポートを見たいときだけ resume し、
