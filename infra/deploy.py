@@ -109,7 +109,21 @@ def find_by_name(items, name):
 
 def enable_tenant_settings(client: FabricClient, names):
     print("== テナント設定の有効化 ==")
+    # 有効化済みの設定は更新しない（適用範囲などの既存構成を上書きしないため）
+    enabled = set()
+    if not client.dry_run:
+        try:
+            settings = client.request("GET", "/admin/tenantsettings")
+            enabled = {s["settingName"] for s in settings.get("tenantSettings", [])
+                       if s.get("enabled")}
+        except requests.HTTPError as exc:
+            print(f"    警告: 現在の設定を取得できません ({exc})")
+    changed = False
     for name in names:
+        if name in enabled:
+            print(f"  {name}: 有効化済み（変更なし）")
+            continue
+        changed = True
         print(f"  {name}: enabled=true")
         try:
             client.request("POST", f"/admin/tenantsettings/{name}/update",
@@ -118,7 +132,8 @@ def enable_tenant_settings(client: FabricClient, names):
             # 設定名はテナントにより異なる場合がある。List API で要確認。
             print(f"    警告: {name} の更新に失敗 ({exc})。"
                   "GET /v1/admin/tenantsettings で実名を確認してください。")
-    print("  注意: 反映まで最大15分程度かかる場合があります。")
+    if changed:
+        print("  注意: 反映まで最大15分程度かかる場合があります。")
 
 
 def ensure_workspace(client: FabricClient, config, capacity_id):
@@ -132,7 +147,7 @@ def ensure_workspace(client: FabricClient, config, capacity_id):
             return existing["id"]
     created = client.request("POST", "/workspaces",
                              {"displayName": name, "capacityId": capacity_id})
-    ws_id = (created or {}).get("id", "<dry-run-workspace-id>")
+    ws_id = "<dry-run-workspace-id>" if client.dry_run else created["id"]
     print(f"  作成: {name} ({ws_id})")
     return ws_id
 
@@ -147,7 +162,7 @@ def ensure_item(client: FabricClient, workspace_id, item_type, name,
             print(f"  既存を再利用: {item_type} {name} ({existing['id']})")
             return existing["id"]
     created = client.request("POST", create_path, create_body)
-    item_id = (created or {}).get("id", f"<dry-run-{item_type}-id>")
+    item_id = f"<dry-run-{item_type}-id>" if client.dry_run else created["id"]
     print(f"  作成: {item_type} {name} ({item_id})")
     return item_id
 
@@ -178,9 +193,35 @@ def upload_csvs(config, workspace_id, lakehouse_id, dry_run):
             file_client.upload_data(fh, overwrite=True)
 
 
-def notebook_definition(code_path: Path) -> dict:
+def _meta_block(metadata: dict) -> str:
+    """fabricGitSource の METADATA ブロックを組み立てる。"""
+    body = json.dumps(metadata, ensure_ascii=False, indent=2)
+    return "\n".join(["# METADATA ********************", ""]
+                     + [f"# META {line}" for line in body.splitlines()])
+
+
+def notebook_source(code: str, workspace_id, lakehouse_id, lakehouse_name) -> str:
+    """コードを1セルの Notebook ソースにし、既定の Lakehouse を紐付ける。"""
+    header = _meta_block({
+        "kernel_info": {"name": "synapse_pyspark"},
+        "dependencies": {"lakehouse": {
+            "default_lakehouse": lakehouse_id,
+            "default_lakehouse_name": lakehouse_name,
+            "default_lakehouse_workspace_id": workspace_id,
+        }},
+    })
+    footer = _meta_block({"language": "python",
+                          "language_group": "synapse_pyspark"})
+    return "\n\n".join(["# Fabric notebook source", header,
+                        "# CELL ********************",
+                        code.strip(), footer]) + "\n"
+
+
+def notebook_definition(code_path: Path, workspace_id, lakehouse_id,
+                        lakehouse_name) -> dict:
     """notebooks/*.py を fabricGitSource 定義に変換する。"""
-    content = code_path.read_text(encoding="utf-8")
+    content = notebook_source(code_path.read_text(encoding="utf-8"),
+                              workspace_id, lakehouse_id, lakehouse_name)
     return {
         "format": "fabricGitSource",
         "parts": [{
@@ -189,6 +230,24 @@ def notebook_definition(code_path: Path) -> dict:
             "payloadType": "InlineBase64",
         }],
     }
+
+
+def ensure_notebook(client: FabricClient, workspace_id, name, definition):
+    """Notebook を作成する。既存なら定義をローカルのコードで更新する。"""
+    if not client.dry_run:
+        items = client.request(
+            "GET", f"/workspaces/{workspace_id}/items?type=Notebook").get("value")
+        existing = find_by_name(items, name)
+        if existing:
+            client.request(
+                "POST",
+                f"/workspaces/{workspace_id}/notebooks/{existing['id']}"
+                "/updateDefinition", {"definition": definition})
+            print(f"  既存の定義を更新: Notebook {name} ({existing['id']})")
+            return existing["id"]
+    return ensure_item(client, workspace_id, "Notebook", name,
+                       f"/workspaces/{workspace_id}/notebooks",
+                       {"displayName": name, "definition": definition})
 
 
 def run_notebook(client: FabricClient, workspace_id, notebook_id, name,
@@ -237,7 +296,7 @@ def ensure_semantic_model(client: FabricClient, config, workspace_id, lakehouse_
         client, workspace_id, "SemanticModel", name,
         f"/workspaces/{workspace_id}/semanticModels",
         {"displayName": name,
-         "creationPayload": {"oneLakeTableUrls": [table_url]}})
+         "creationPayload": {"oneLakeTables": [table_url]}})
 
 
 def deploy_report(client: FabricClient, config, workspace_id, semantic_model_id):
@@ -272,21 +331,16 @@ def deploy_report(client: FabricClient, config, workspace_id, semantic_model_id)
          "definition": {"format": "PBIR", "parts": parts}})
 
 
-def resolve_capacity_id(config, dry_run) -> str:
-    """ARM から容量の Fabric capacityId（GUID）を取得する。"""
-    if dry_run:
+def resolve_capacity_id(client: FabricClient, config) -> str:
+    """Fabric API の容量一覧から capacityId（GUID）を取得する。"""
+    if client.dry_run:
         return "<dry-run-capacity-id>"
-    token = fabric_ops.get_arm_token()
-    resp = requests.get(
-        fabric_ops.capacity_url(config["subscription_id"],
-                                config["resource_group"],
-                                config["capacity_name"]),
-        params={"api-version": fabric_ops.API_VERSION},
-        headers={"Authorization": f"Bearer {token}"}, timeout=60)
-    resp.raise_for_status()
-    return resp.json()["properties"]["fabricEndpoint"]["capacityId"] \
-        if "fabricEndpoint" in resp.json().get("properties", {}) \
-        else resp.json()["id"]
+    name = config["capacity_name"]
+    capacity = find_by_name(client.request("GET", "/capacities").get("value"), name)
+    if capacity is None:
+        raise RuntimeError(f"容量 {name} が Fabric の容量一覧にありません。"
+                           "容量管理者の権限があるか確認してください。")
+    return capacity["id"]
 
 
 def main(argv=None) -> int:
@@ -314,17 +368,17 @@ def main(argv=None) -> int:
     dry_run = args.dry_run
     client = FabricClient(dry_run=dry_run)
 
-    print("== 容量 resume ==")
-    if dry_run:
-        print(f"  [dry-run] resume {config['capacity_name']}"
-              f" (rg={config['resource_group']})")
-    else:
-        fabric_ops.resume_capacity(config["subscription_id"],
-                                   config["resource_group"],
-                                   config["capacity_name"])
     try:
+        print("== 容量 resume ==")
+        if dry_run:
+            print(f"  [dry-run] resume {config['capacity_name']}"
+                  f" (rg={config['resource_group']})")
+        else:
+            fabric_ops.resume_capacity(config["subscription_id"],
+                                       config["resource_group"],
+                                       config["capacity_name"])
         enable_tenant_settings(client, config.get("tenant_settings", []))
-        capacity_id = resolve_capacity_id(config, dry_run)
+        capacity_id = resolve_capacity_id(client, config)
         workspace_id = ensure_workspace(client, config, capacity_id)
 
         print("== Lakehouse ==")
@@ -342,11 +396,10 @@ def main(argv=None) -> int:
             if not code_path.exists():
                 print(f"  警告: {code_path} がないため {nb['name']} をスキップ")
                 continue
-            nb_id = ensure_item(
-                client, workspace_id, "Notebook", nb["name"],
-                f"/workspaces/{workspace_id}/notebooks",
-                {"displayName": nb["name"],
-                 "definition": notebook_definition(code_path)})
+            nb_id = ensure_notebook(
+                client, workspace_id, nb["name"],
+                notebook_definition(code_path, workspace_id, lakehouse_id,
+                                    config["lakehouse_name"]))
             notebook_ids.append((nb["name"], nb_id))
 
         if args.skip_notebook_run:

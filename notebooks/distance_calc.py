@@ -2,9 +2,9 @@
 #
 # 前提:
 #   Lakehouse (onsen_lakehouse) の Files に以下2ファイルをアップロード済みであること
-#     - stations-master-2026-12-12.csv  (駅マスタ 1,849駅: station, lines, operators,
-#                                        lat, lon, passengers_2024, passengers_2019)
-#     - onsen-osm-union-2026-12-11.csv  (温泉ポイント 1,219件: name, lat, lon, ...)
+#     - stations-master-all.csv  (全駅マスタ 9,081駅: station, lines, operators,
+#                                 lat, lon, passengers_2024, passengers_2019)
+#     - onsen-osm-union.csv      (温泉ポイント 約1,219件、OSM更新で変動: name, lat, lon, ...)
 #   Notebook に onsen_lakehouse がアタッチされていること
 #
 # 処理:
@@ -24,7 +24,7 @@ from pyspark.sql import functions as F
 
 stations = (
     spark.read.option("header", True).option("inferSchema", True)
-    .csv("Files/stations-master-2026-12-12.csv")
+    .csv("Files/stations-master-all.csv")
     .select(
         "station", "lines", "operators",
         F.col("lat").alias("station_lat"),
@@ -35,7 +35,7 @@ stations = (
 
 onsen = (
     spark.read.option("header", True).option("inferSchema", True)
-    .csv("Files/onsen-osm-union-2026-12-11.csv")
+    .csv("Files/onsen-osm-union.csv")
     .select(
         F.col("name").alias("onsen_name"),
         F.col("lat").alias("onsen_lat"),
@@ -44,11 +44,11 @@ onsen = (
 )
 
 print(f"stations: {stations.count()}, onsen: {onsen.count()}")
-# 期待値: stations: 1849, onsen: 1219
+# 期待値: stations: 9081, onsen: 約1219（OSM更新で変動）
 
 # --- 2. バウンディングボックスで候補を絞って距離計算 -------------------------
 #
-# 全組み合わせは 1,849 × 1,219 ≒ 225万件で cross join でも処理できるが、
+# 全組み合わせは 9,081 × 1,219 ≒ 1,107万件で cross join でも処理できるが、
 # 半径10kmの外にあるペアを先に落としておく。
 # 緯度1度 ≒ 110km（安全側に小さめの値を使う。111.32kmで割ると
 # 境界付近の候補を落とすことがある）、経度1度 ≒ 110km × cos(緯度)。
@@ -105,7 +105,7 @@ result = (
 
 result.write.format("delta").mode("overwrite").saveAsTable("station_onsen_distance")
 print(f"saved station_onsen_distance: {result.count()} rows")
-# 期待値: 1849 rows
+# 期待値: 9081 rows
 
 # --- 5. 検証用表示 -----------------------------------------------------------
 

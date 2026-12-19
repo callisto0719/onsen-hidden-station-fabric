@@ -6,7 +6,7 @@
 #       passengers_2024, passengers_2019, onsen_3km, onsen_5km, onsen_10km,
 #       nearest_onsen_km, nearest_onsen_name）
 #   - population_calc.py 実行済みで Delta テーブル station_population があること
-#     （対象1,849駅。station, lines, pop_3km, pop_1km,
+#     （対象1,849駅。station, lines, operators, pop_3km, pop_1km,
 #       pop_density_3km, pop_density_1km）
 #
 # スコア定義（2026-12-12確定）:
@@ -31,11 +31,16 @@ from pyspark.sql import functions as F
 distance = spark.table("station_onsen_distance").filter(
     (F.col("onsen_3km") > 0) & (F.col("passengers_2024") >= 1)
 )
-population = spark.table("station_population")
+# onsen_3km・lat・lon などは distance 側にもあるため、重複列を除いて結合する
+population = spark.table("station_population").select(
+    "station", "lines", "operators",
+    "pop_3km", "pop_1km", "pop_density_3km", "pop_density_1km",
+)
 
-df = distance.join(population, on=["station", "lines"], how="inner")
+# station + lines だけでは一意にならない（例: 大町 / 本線）ため operators も使う
+df = distance.join(population, on=["station", "lines", "operators"], how="inner")
 print(f"target stations: {df.count()}")
-# 期待値: 1849
+# 期待値: 1857（2026-12-19取得データ。2026-12-12時点は1849。OSM更新で変動）
 
 # --- 2. スコア計算 -----------------------------------------------------------
 
@@ -61,13 +66,13 @@ main = scored.filter(
     (F.col("passengers_2024") >= 50) & (~F.col("is_urban"))
 ).orderBy(F.desc("score_final"))
 print(f"main ranking stations: {main.count()}")
-# 期待値: 583
+# 期待値: 591（2026-12-19取得データ。2026-12-12時点は583。OSM更新で変動）
 display(main.select(*cols).limit(30))
 # 期待値: 1位 塔ノ沢 / 2位 大平台 / 3位 花水坂
 
 urban = scored.filter(F.col("is_urban")).orderBy(F.desc("score_smooth500"))
 print(f"urban separate stations: {urban.count()}")
-# 期待値: 1218
+# 期待値: 1218（2026-12-12時点と同じ。OSM更新で変動）
 display(
     urban.select("station", "lines", "passengers_2024", "onsen_3km",
                  "pop_density_3km", "score_smooth500").limit(15)
@@ -78,4 +83,4 @@ display(
 
 scored.write.format("delta").mode("overwrite").saveAsTable("station_onsen_scored")
 print(f"saved station_onsen_scored: {scored.count()} rows")
-# 期待値: 1849 rows
+# 期待値: 1857 rows（2026-12-19取得データ。2026-12-12時点は1849 rows。OSM更新で変動）

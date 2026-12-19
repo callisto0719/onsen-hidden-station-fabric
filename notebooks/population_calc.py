@@ -2,7 +2,7 @@
 #
 # 前提:
 #   Lakehouse (onsen_lakehouse) の Files に以下をアップロード済みであること
-#     - population-mesh-2026-12-12.csv
+#     - population-mesh.csv
 #       (令和2年国勢調査 4次メッシュ 約500m、406,127件:
 #        mesh_code, lat, lon, population。lat/lon はメッシュ中心座標)
 #   Deltaテーブル station_onsen_distance が作成済みであること
@@ -41,7 +41,7 @@ stations = (
 
 mesh = (
     spark.read.option("header", True).option("inferSchema", True)
-    .csv("Files/population-mesh-2026-12-12.csv")
+    .csv("Files/population-mesh.csv")
     .select(
         "mesh_code",
         F.col("lat").alias("mesh_lat"),
@@ -51,7 +51,7 @@ mesh = (
 )
 
 print(f"stations: {stations.count()}, mesh: {mesh.count()}")
-# 期待値: stations: 1849, mesh: 406127
+# 期待値: mesh: 406127、stations: 1857（2026-12-19取得データ。2026-12-12時点は1849。OSM更新で変動）
 
 # --- 2. グリッドセルで候補を絞って距離計算 -----------------------------------
 #
@@ -151,7 +151,7 @@ result = (
 
 result.write.format("delta").mode("overwrite").saveAsTable("station_population")
 print(f"saved station_population: {result.count()} rows")
-# 期待値: 1849 rows
+# 期待値: 1857 rows（2026-12-19取得データ。2026-12-12時点は1849 rows。OSM更新で変動）
 
 # --- 5. 検証用表示 -----------------------------------------------------------
 

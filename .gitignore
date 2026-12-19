@@ -1,0 +1,11 @@
+# Python
+.venv/
+__pycache__/
+
+# サブスクリプションIDなどを含むローカル設定
+infra/config.json
+
+# scripts/fetch_*.py で生成するデータ
+/stations-master-all.csv
+/onsen-osm-union.csv
+/population-mesh.csv

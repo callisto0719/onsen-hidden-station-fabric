@@ -49,7 +49,8 @@ python3 deploy.py --config config.json             # 実行（最後に自動で
 ```
 
 `deploy.py` は名前で既存アイテムを検索して再利用するので、再実行しても
-重複作成されません。失敗時も `finally` で容量を suspend して課金を止めます
+重複作成されません（Notebook はローカルの `notebooks/` の内容で定義を
+上書き更新します）。失敗時も `finally` で容量を suspend して課金を止めます
 （`--keep-running` 指定時のみ止めません）。
 
 ## 日常操作（fabric_ops.py）
